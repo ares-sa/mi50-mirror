@@ -1,4 +1,4 @@
-name: Pack ALL transitive deps v3
+name: Copy all ROCm libs ldd uses
 on:
   workflow_dispatch:
 permissions:
@@ -7,52 +7,48 @@ jobs:
   pack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: none
-        continue-on-error: true
       - name: Get engine and pull image
         run: |
           curl -fsSL -o /tmp/eng.tar.gz -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/octet-stream" https://api.github.com/repos/ares-sa/mi50-mirror/releases/assets/820828111
           mkdir -p /tmp/b && tar -xzf /tmp/eng.tar.gz -C /tmp/b
           docker pull -q mixa3607/rocm-gfx906:7.14-complete
-      - name: Resolve ALL deps iteratively
+      - name: Copy every ROCm lib that ldd resolves
         run: |
           docker run --rm -v /tmp/b:/b mixa3607/rocm-gfx906:7.14-complete bash -c '
-            mkdir -p /b/alldeps
-            export LD_LIBRARY_PATH=/b/alldeps:/opt/rocm/lib
-            for round in $(seq 1 20); do
-              missing=$(ldd /b/strata 2>/dev/null | grep "not found" | awk "{print \$1}" | sort -u)
-              [ -z "$missing" ] && { echo "ALL_RESOLVED at round $round"; break; }
-              echo "round $round missing: $missing"
-              for lib in $missing; do
-                f=$(find /opt/rocm /usr/lib /lib -name "$lib*" 2>/dev/null | head -1)
-                if [ -n "$f" ]; then
-                  real=$(readlink -f "$f")
-                  bn=$(basename "$f")
-                  cp -L "$real" "/b/alldeps/$bn" 2>/dev/null
-                  # 也建引擎需要的原名链接
-                  ln -sf "$bn" "/b/alldeps/$lib" 2>/dev/null
-                else echo "  NOTFOUND $lib"; fi
+            mkdir -p /b/rocmdeps
+            echo "=== ldd paths ==="
+            ldd /b/strata 2>&1 | grep "=>" | grep -E "/opt/rocm|/usr/lib" | head -40
+            # 递归：对引擎和每个已拷库反复 ldd，收集所有 /opt/rocm 路径
+            for round in $(seq 1 8); do
+              for f in /b/strata /b/rocmdeps/*; do
+                [ -f "$f" ] || continue
+                ldd "$f" 2>/dev/null | awk "/=>/ {print \$3}" | grep -E "^/opt/rocm" | while read lib; do
+                  real=$(readlink -f "$lib")
+                  [ -f "$real" ] && cp -L "$real" /b/rocmdeps/ 2>/dev/null
+                done
               done
             done
-            echo "=== final ==="
-            ldd /b/strata 2>/dev/null | grep "not found" || echo ZERO_MISSING
-            ls /b/alldeps | wc -l
+            # 给带版本号的库建短名链接
+            cd /b/rocmdeps
+            for f in *.so.*; do
+              [ -e "$f" ] || continue
+              short=$(echo "$f" | sed -E "s/(\.so\.[0-9]+).*/\1/")
+              [ "$short" != "$f" ] && ln -sf "$f" "$short" 2>/dev/null
+            done
+            echo "=== count ==="; ls /b/rocmdeps | wc -l
+            du -sh /b/rocmdeps
           '
-          du -sh /tmp/b/alldeps
       - name: Pack
         run: |
-          cd /tmp/b/alldeps && tar czf /tmp/alldeps.tar.gz . && ls -lh /tmp/alldeps.tar.gz && sha256sum /tmp/alldeps.tar.gz > /tmp/alldeps.tar.gz.sha256
+          cd /tmp/b/rocmdeps && tar czf /tmp/rocmdeps.tar.gz . && ls -lh /tmp/rocmdeps.tar.gz && sha256sum /tmp/rocmdeps.tar.gz > /tmp/rocmdeps.tar.gz.sha256
       - name: Upload
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rocm-alldeps-v3
-          name: ALL transitive deps
-          body: Iteratively resolved to zero missing
+          tag_name: rocm-alldeps-v4
+          name: All ROCm libs from ldd closure
+          body: Full closure of ROCm libs used by strata
           files: |
-            /tmp/alldeps.tar.gz
-            /tmp/alldeps.tar.gz.sha256
+            /tmp/rocmdeps.tar.gz
+            /tmp/rocmdeps.tar.gz.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
