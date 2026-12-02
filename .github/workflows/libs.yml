@@ -1,0 +1,64 @@
+name: Package gfx906 engine with ROCm libs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download engine from previous release
+        run: |
+          curl -fsSL -o /tmp/engine.tar.gz \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/octet-stream" \
+            https://api.github.com/repos/ares-sa/mi50-mirror/releases/assets/820828111
+          mkdir -p /tmp/bundle && tar -xzf /tmp/engine.tar.gz -C /tmp/bundle
+          ls -lh /tmp/bundle/
+
+      - name: Pull ROCm image and extract needed libs
+        run: |
+          docker pull mixa3607/rocm-gfx906:7.14-complete
+          CID=$(docker create mixa3607/rocm-gfx906:7.14-complete)
+          mkdir -p /tmp/bundle/lib
+          docker cp $CID:/opt/rocm/lib /tmp/rocm-lib 2>&1 || true
+          docker rm $CID
+          echo "=== copied libs ==="
+          ls /tmp/rocm-lib/ 2>/dev/null | grep -E 'hipblas|amdhip|hsa|rocblas' | head -20
+          echo "=== needed by engine ==="
+          ldd /tmp/bundle/strata | grep -E 'hipblas|amdhip|hsa|rocblas|not found' || true
+          cp /tmp/rocm-lib/libhipblas.so.3* /tmp/bundle/lib/ 2>/dev/null || true
+          cp /tmp/rocm-lib/libamdhip64.so.7* /tmp/bundle/lib/ 2>/dev/null || true
+          cp /tmp/rocm-lib/libhsa-runtime64.so.1* /tmp/bundle/lib/ 2>/dev/null || true
+          cp /tmp/rocm-lib/librocblas.so.4* /tmp/bundle/lib/ 2>/dev/null || true
+          cp /tmp/rocm-lib/libamd_comgr.so* /tmp/bundle/lib/ 2>/dev/null || true
+          cp /tmp/rocm-lib/libKHRpal.so* /tmp/bundle/lib/ 2>/dev/null || true
+          du -sh /tmp/bundle/lib
+
+      - name: Package and upload
+        run: |
+          cat > /tmp/bundle/run-strata.sh <<'SH'
+          #!/bin/bash
+          export LD_LIBRARY_PATH="$(dirname "$0")/lib:$LD_LIBRARY_PATH"
+          export HSA_OVERRIDE_GFX_VERSION=9.0.6
+          exec "$(dirname "$0")/strata" "$@"
+          SH
+          chmod +x /tmp/bundle/run-strata.sh
+          cd /tmp/bundle
+          tar czf /tmp/engine-full.tar.gz strata lib run-strata.sh
+          ls -lh /tmp/engine-full.tar.gz
+          sha256sum /tmp/engine-full.tar.gz > /tmp/engine-full.tar.gz.sha256
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-gfx906-full
+          name: Strata gfx906 engine + ROCm libs
+          body: Ready-to-run engine bundle with ROCm runtime libs
+          files: |
+            /tmp/engine-full.tar.gz
+            /tmp/engine-full.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
