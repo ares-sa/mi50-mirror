@@ -1,0 +1,40 @@
+name: Bundle gfx906 engine all deps v4
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get engine bundle
+        run: |
+          curl -fsSL -o /tmp/engine.tar.gz -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/octet-stream" https://api.github.com/repos/ares-sa/mi50-mirror/releases/assets/820868309
+          mkdir -p /tmp/bundle && tar -xzf /tmp/engine.tar.gz -C /tmp/bundle
+          ls -lh /tmp/bundle/lib/ | head -10
+      - name: Pull ROCm and resolve ALL recursive dependencies
+        run: |
+          docker pull -q mixa3607/rocm-gfx906:7.14-complete
+          docker run --rm -v /tmp/bundle:/bundle -v $GITHUB_WORKSPACE/deps.sh:/deps.sh:ro mixa3607/rocm-gfx906:7.14-complete bash /deps.sh
+          echo "=== final lib size ==="
+          du -sh /tmp/bundle/lib
+          echo "=== verify no missing ==="
+          LD_LIBRARY_PATH=/tmp/bundle/lib ldd /tmp/bundle/strata 2>&1 | grep 'not found' || echo "ALL_DEPS_RESOLVED"
+      - name: Pack and upload
+        run: |
+          cd /tmp/bundle
+          tar czf /tmp/engine-complete.tar.gz strata lib run-strata.sh
+          ls -lh /tmp/engine-complete.tar.gz
+          sha256sum /tmp/engine-complete.tar.gz > /tmp/engine-complete.tar.gz.sha256
+      - name: Upload
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-gfx906-complete
+          name: Strata gfx906 engine COMPLETE
+          body: Engine with ALL ROCm runtime dependencies resolved
+          files: |
+            /tmp/engine-complete.tar.gz
+            /tmp/engine-complete.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
