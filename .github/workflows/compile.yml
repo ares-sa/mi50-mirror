@@ -42,8 +42,10 @@ jobs:
             mixa3607/rocm-gfx906:7.14-complete \
             bash -c '
               set -e
+              echo "=== install build tools ==="
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build python3 build-essential
+              echo "=== cmake version ==="; cmake --version | head -1
               echo "=== rocm ==="; ls /opt/rocm/llvm/bin/clang++ /opt/rocm/bin/hipcc 2>&1
-              echo "=== cmake version ==="; cmake --version | head -1 || echo "cmake missing"
               echo "=== configure ==="
               cmake -S . -B build-int6 -G Ninja \
                 -DCMAKE_BUILD_TYPE=Release \
