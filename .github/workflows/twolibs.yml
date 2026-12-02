@@ -1,0 +1,41 @@
+name: Pack 2 more libs
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract 2 libs
+        run: |
+          docker pull -q mixa3607/rocm-gfx906:7.14-complete
+          docker run --rm -v $GITHUB_WORKSPACE/out:/out mixa3607/rocm-gfx906:7.14-complete bash -c '
+            mkdir -p /out
+            for lib in libhipblaslt.so.1 libroctx64.so.4; do
+              echo "=== $lib ==="
+              find /opt/rocm /usr/lib -name "$lib*" 2>/dev/null | head -5
+              f=$(find /opt/rocm /usr/lib -name "$lib*" -type f 2>/dev/null | head -1)
+              [ -z "$f" ] && f=$(find /opt/rocm /usr/lib -name "$lib*" 2>/dev/null | head -1)
+              if [ -n "$f" ]; then
+                real=$(readlink -f "$f")
+                cp -L "$real" "/out/$(basename $f)" && echo "OK $(basename $f) $(du -h /out/$(basename $f)|cut -f1)"
+              fi
+            done
+            ls -lh /out/
+          '
+      - name: Pack and upload
+        run: |
+          cd $GITHUB_WORKSPACE/out && tar czf /tmp/2libs.tar.gz . && ls -lh /tmp/2libs.tar.gz && sha256sum /tmp/2libs.tar.gz > /tmp/2libs.tar.gz.sha256
+      - name: Upload
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rocm-2libs
+          name: 2 more libs
+          body: hipblaslt roctx64
+          files: |
+            /tmp/2libs.tar.gz
+            /tmp/2libs.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
