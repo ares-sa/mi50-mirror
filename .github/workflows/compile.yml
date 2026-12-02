@@ -1,0 +1,66 @@
+name: Compile gfx906 Strata engine
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone int6 branch
+        run: |
+          git clone --depth 1 --branch int6 https://github.com/rpcribari/Strata.git /tmp/strata
+          cd /tmp/strata
+          echo "=== source ready ==="
+
+      - name: Compile gfx906 engine in ROCm container
+        run: |
+          docker run --rm -v /tmp/strata:/src -w /src \
+            mixa3607/rocm-gfx906:7.14-complete \
+            bash -c '
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends cmake ninja-build git python3 build-essential
+              echo "=== fetch llama.cpp ==="
+              python3 -c "
+              import setup
+              setup.get_llama_cpp()
+              "
+              echo "=== configure ==="
+              cmake -S . -B build-int6 -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DSTRATA_HIP_GFX906=ON \
+                -DCMAKE_HIP_ARCHITECTURES=gfx906 \
+                -DCMAKE_PREFIX_PATH=/opt/rocm \
+                -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang \
+                -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
+              echo "=== build ==="
+              ninja -C build-int6 strata
+              echo "=== families ==="
+              ./build-int6/strata --families
+            '
+
+      - name: Package engine
+        run: |
+          mkdir -p /tmp/out
+          cp /tmp/strata/build-int6/strata /tmp/out/
+          ldd /tmp/strata/build-int6/strata | grep -E 'rocm|hip|rocblas' | head -20 || true
+          cd /tmp/out
+          tar czf strata-gfx906-engine.tar.gz strata
+          sha256sum strata-gfx906-engine.tar.gz > strata-gfx906-engine.tar.gz.sha256
+          ls -lh strata-gfx906-engine.tar.gz
+
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-gfx906-int6
+          name: Strata gfx906 engine (PR #5361 int6)
+          body: Compiled strata binary for MI50/gfx906 from int6 branch
+          files: |
+            /tmp/out/strata-gfx906-engine.tar.gz
+            /tmp/out/strata-gfx906-engine.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
