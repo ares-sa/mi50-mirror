@@ -1,0 +1,38 @@
+name: Pack 6 missing libs small
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract 6 libs from image
+        run: |
+          docker pull -q mixa3607/rocm-gfx906:7.14-complete
+          docker run --rm -v $GITHUB_WORKSPACE/out:/out mixa3607/rocm-gfx906:7.14-complete bash -c '
+            mkdir -p /out
+            for lib in librocsolver.so.0 librocblas.so.5 librocm_kpack.so.0 librocm_sysdeps_z.so.1 librocm_sysdeps_zstd.so.1 librocprofiler-register.so.0; do
+              f=$(find /opt/rocm /usr/lib -name "$lib" -type f 2>/dev/null | head -1)
+              [ -n "$f" ] && cp -L "$f" /out/ && echo "OK $lib = $(du -h "$f"|cut -f1)"
+            done
+            ls -lh /out/
+          '
+          du -sh $GITHUB_WORKSPACE/out
+      - name: Pack and upload
+        run: |
+          cd $GITHUB_WORKSPACE/out && tar czf /tmp/6libs.tar.gz .
+          ls -lh /tmp/6libs.tar.gz
+          sha256sum /tmp/6libs.tar.gz > /tmp/6libs.tar.gz.sha256
+      - name: Upload
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rocm-6libs
+          name: 6 missing ROCm libs
+          body: rocsolver rocblas kpack z zstd rocprofiler-register
+          files: |
+            /tmp/6libs.tar.gz
+            /tmp/6libs.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
