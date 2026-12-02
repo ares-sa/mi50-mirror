@@ -1,0 +1,17 @@
+name: Push gfx906 image to GHCR
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull and push to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker pull mixa3607/rocm-gfx906:7.14-complete
+          docker tag mixa3607/rocm-gfx906:7.14-complete ghcr.io/ares-sa/rocm-gfx906:7.14-complete
+          docker push ghcr.io/ares-sa/rocm-gfx906:7.14-complete
+          echo "PUSHED to ghcr.io/ares-sa/rocm-gfx906:7.14-complete"
