@@ -1,4 +1,4 @@
-name: Compile gfx906 Strata engine
+name: Compile gfx906 Strata engine v2
 
 on:
   workflow_dispatch:
@@ -14,51 +14,82 @@ jobs:
         run: |
           git clone --depth 1 --branch int6 https://github.com/rpcribari/Strata.git /tmp/strata
           cd /tmp/strata
-          echo "=== source ready ==="
+          echo "=== cloned, files: $(find . -type f | wc -l) ==="
 
-      - name: Compile gfx906 engine in ROCm container
+      - name: Fetch pinned llama.cpp
         run: |
+          cd /tmp/strata
+          LLAMA_COMMIT=3cf03257f219afbe7334045ff7c6a06ac68c627d
+          echo "=== downloading llama.cpp ==="
+          curl -fsSL -o /tmp/llama.zip "https://github.com/ggml-org/llama.cpp/archive/${LLAMA_COMMIT}.zip"
+          ls -lh /tmp/llama.zip
+          python3 - <<'PY'
+          import zipfile, os, shutil
+          z='/tmp/llama.zip'; dst='/tmp/strata/third_party/llama.cpp'
+          tmp='/tmp/llama-unpack'; os.makedirs(tmp,exist_ok=True)
+          with zipfile.ZipFile(z) as f:
+              f.extractall(tmp,[m for m in f.namelist() if '/tools/ui/' not in m])
+          top=os.path.join(tmp,os.listdir(tmp)[0])
+          shutil.rmtree(dst,ignore_errors=True); shutil.move(top,dst)
+          print('llama.cpp ready:',dst)
+          print('ggml cmake exists:',os.path.exists(dst+'/ggml/CMakeLists.txt'))
+          PY
+
+      - name: Compile in ROCm container
+        run: |
+          set +e
           docker run --rm -v /tmp/strata:/src -w /src \
             mixa3607/rocm-gfx906:7.14-complete \
             bash -c '
               set -e
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends cmake ninja-build git python3 build-essential
-              echo "=== fetch llama.cpp ==="
-              python3 -c "
-              import setup
-              setup.get_llama_cpp()
-              "
+              echo "=== rocm ==="; ls /opt/rocm/llvm/bin/clang++ /opt/rocm/bin/hipcc 2>&1
+              echo "=== cmake version ==="; cmake --version | head -1 || echo "cmake missing"
               echo "=== configure ==="
               cmake -S . -B build-int6 -G Ninja \
                 -DCMAKE_BUILD_TYPE=Release \
                 -DSTRATA_HIP_GFX906=ON \
                 -DCMAKE_HIP_ARCHITECTURES=gfx906 \
                 -DCMAKE_PREFIX_PATH=/opt/rocm \
+                -DSTRATA_GGML_DIR=/src/third_party/llama.cpp \
                 -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang \
-                -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++
+                -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++ 2>&1
               echo "=== build ==="
-              ninja -C build-int6 strata
+              ninja -C build-int6 strata 2>&1
               echo "=== families ==="
-              ./build-int6/strata --families
-            '
+              ./build-int6/strata --families 2>&1
+            ' > /tmp/compile.log 2>&1
+          RC=$?
+          echo "COMPILE_RC=$RC"
+          echo "=== last 60 lines ==="
+          tail -60 /tmp/compile.log
+          cp /tmp/compile.log /tmp/strata/compile.log
+          exit $RC
 
-      - name: Package engine
+      - name: Upload log on failure
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-gfx906-int6
+          name: Strata gfx906 engine
+          body: Build attempt - see log
+          files: /tmp/strata/compile.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package and upload engine
         run: |
           mkdir -p /tmp/out
           cp /tmp/strata/build-int6/strata /tmp/out/
-          ldd /tmp/strata/build-int6/strata | grep -E 'rocm|hip|rocblas' | head -20 || true
           cd /tmp/out
           tar czf strata-gfx906-engine.tar.gz strata
           sha256sum strata-gfx906-engine.tar.gz > strata-gfx906-engine.tar.gz.sha256
           ls -lh strata-gfx906-engine.tar.gz
-
       - name: Upload release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: engine-gfx906-int6
           name: Strata gfx906 engine (PR #5361 int6)
-          body: Compiled strata binary for MI50/gfx906 from int6 branch
+          body: Compiled binary for MI50/gfx906
           files: |
             /tmp/out/strata-gfx906-engine.tar.gz
             /tmp/out/strata-gfx906-engine.tar.gz.sha256
