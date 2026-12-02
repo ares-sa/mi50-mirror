@@ -1,0 +1,39 @@
+name: Pack only missing ROCm libs
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find and pack missing libs
+        run: |
+          docker pull -q mixa3607/rocm-gfx906:7.14-complete
+          docker run --rm -v $GITHUB_WORKSPACE/out:/out mixa3607/rocm-gfx906:7.14-complete bash -c '
+            mkdir -p /out
+            for lib in librocsolver.so.0 librocblas.so.5 librocm_kpack.so.0 librocprofiler-register.so.0 libclang-cpp.so.23.0git libLLVM.so.23.0git librocm_sysdeps_z.so.1 librocm_sysdeps_zstd.so.1 librocm_sysdeps_elf.so.1 librocm_sysdeps_drm.so.2 librocm_sysdeps_drm_amdgpu.so.1 librocm_sysdeps_numa.so.1; do
+              f=$(find /opt/rocm /usr/lib -name "$lib" -type f 2>/dev/null | head -1)
+              if [ -n "$f" ]; then cp -L "$f" /out/ && echo "OK $lib -> $(du -h "$f" | cut -f1)"; else echo "MISS $lib"; fi
+            done
+            ls -lh /out/
+          '
+          du -sh $GITHUB_WORKSPACE/out
+      - name: Pack
+        run: |
+          cd $GITHUB_WORKSPACE/out
+          tar czf /tmp/missing-libs.tar.gz .
+          ls -lh /tmp/missing-libs.tar.gz
+          sha256sum /tmp/missing-libs.tar.gz > /tmp/missing-libs.tar.gz.sha256
+      - name: Upload
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rocm-missing-libs
+          name: Missing ROCm libs for gfx906
+          body: 13 missing libs for strata engine
+          files: |
+            /tmp/missing-libs.tar.gz
+            /tmp/missing-libs.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
