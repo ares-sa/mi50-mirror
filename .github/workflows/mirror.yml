@@ -1,0 +1,33 @@
+name: Mirror gfx906 ROCm image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull image
+        run: |
+          docker pull mixa3607/rocm-gfx906:7.14-complete
+          docker save mixa3607/rocm-gfx906:7.14-complete -o rocm-gfx906.tar
+          gzip -1 rocm-gfx906.tar
+          ls -lh rocm-gfx906.tar.gz
+          sha256sum rocm-gfx906.tar.gz > rocm-gfx906.tar.gz.sha256
+
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mirror-rocm-gfx906
+          name: ROCm gfx906 mirror
+          body: Auto-mirrored mixa3607/rocm-gfx906:7.14-complete
+          files: |
+            rocm-gfx906.tar.gz
+            rocm-gfx906.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
