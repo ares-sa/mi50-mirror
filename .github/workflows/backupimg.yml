@@ -1,0 +1,20 @@
+name: Backup xxdoman strata-mi50 image to GHCR
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull xxdoman strata-mi50 and push to GHCR
+        run: |
+          echo "=== pull xxdoman/strata-mi50:latest ==="
+          docker pull xxdoman/strata-mi50:latest
+          echo "=== image info ==="
+          docker images xxdoman/strata-mi50 --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag xxdoman/strata-mi50:latest ghcr.io/ares-sa/strata-mi50:latest
+          docker push ghcr.io/ares-sa/strata-mi50:latest
+          echo "=== PUSHED ghcr.io/ares-sa/strata-mi50:latest ==="
