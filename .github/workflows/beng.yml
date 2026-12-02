@@ -1,0 +1,42 @@
+name: Backup xxdoman engine binary
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull image and inspect
+        run: |
+          docker pull xxdoman/strata-mi50:latest
+          echo "=== image size ==="
+          docker images xxdoman/strata-mi50 --format '{{.Size}}'
+          echo "=== find engine binaries in image ==="
+          docker run --rm xxdoman/strata-mi50:latest bash -c 'find / -type f \( -name "strata" -o -name "strata-hy4" \) 2>/dev/null | head -20; echo "--- opt ---"; ls -la /opt/ 2>/dev/null; echo "--- app ---"; ls -la /app/ 2>/dev/null'
+      - name: Extract engine and libs
+        run: |
+          mkdir -p /tmp/backup-engine
+          CID=$(docker create xxdoman/strata-mi50:latest)
+          docker cp $CID:/opt /tmp/backup-engine/opt 2>/dev/null || true
+          docker rm $CID
+          echo "=== extracted ==="
+          du -sh /tmp/backup-engine
+          find /tmp/backup-engine -type f -name 'strata*' | head -20
+      - name: Pack
+        run: |
+          cd /tmp/backup-engine
+          tar czf /tmp/backup-engine.tar.gz .
+          ls -lh /tmp/backup-engine.tar.gz
+          sha256sum /tmp/backup-engine.tar.gz > /tmp/backup-engine.tar.gz.sha256
+      - name: Upload
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: backup-xxdoman-engine
+          name: Backup engine from xxdoman/strata-mi50
+          body: Community-validated gfx906 engine binary as fallback
+          files: |
+            /tmp/backup-engine.tar.gz
+            /tmp/backup-engine.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
