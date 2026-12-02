@@ -1,57 +1,40 @@
-name: Package gfx906 engine with ROCm libs v2
-
+name: Bundle gfx906 engine v3
 on:
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
-  package:
+  bundle:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Get engine
         run: |
           curl -fsSL -o /tmp/engine.tar.gz -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/octet-stream" https://api.github.com/repos/ares-sa/mi50-mirror/releases/assets/820828111
-          mkdir -p /tmp/bundle && tar -xzf /tmp/engine.tar.gz -C /tmp/bundle
-
-      - name: Extract ROCm libs from image via container
+          mkdir -p /tmp/bundle
+          tar -xzf /tmp/engine.tar.gz -C /tmp/bundle
+          ls -lh /tmp/bundle/
+      - name: Extract libs
         run: |
           mkdir -p /tmp/bundle/lib
           docker pull -q mixa3607/rocm-gfx906:7.14-complete
-          docker run --rm -v /tmp/bundle/lib:/out mixa3607/rocm-gfx906:7.14-complete bash -c '
-            set -x
-            echo "=== find libs ==="
-            find /opt/rocm -name "libhipblas.so.3*" -o -name "libamdhip64.so.7*" -o -name "libhsa-runtime64.so.1*" -o -name "librocblas.so.4*" -o -name "libamd_comgr.so*" 2>/dev/null | head -30
-            echo "=== copy ==="
-            for pat in libhipblas.so.3 libamdhip64.so.7 libhsa-runtime64.so.1 librocblas.so.4 libamd_comgr.so libKHRpal.so; do
-              find /opt/rocm -name "${pat}*" -type f 2>/dev/null | while read f; do cp -L "$f" /out/ 2>/dev/null; done
-            done
-            ls -lh /out/ | head -20
-          '
-          echo "=== host side lib ==="
+          docker run --rm -v /tmp/bundle/lib:/out mixa3607/rocm-gfx906:7.14-complete bash -c "find /opt/rocm -name 'libhipblas.so.3*' -o -name 'libamdhip64.so.7*' -o -name 'libhsa-runtime64.so.1*' -o -name 'librocblas.so.4*' -o -name 'libamd_comgr.so*' 2>/dev/null | head -20; for f in \$(find /opt/rocm -name 'libhipblas.so.3*' -o -name 'libamdhip64.so.7*' -o -name 'libhsa-runtime64.so.1*' -o -name 'librocblas.so.4*' -o -name 'libamd_comgr.so*' 2>/dev/null); do cp -L \"\$f\" /out/ 2>/dev/null || true; done; ls -lh /out/"
+          echo "=== lib size ==="
           du -sh /tmp/bundle/lib
-          ls /tmp/bundle/lib | head -20
-
-      - name: Package and upload
+      - name: Make runner and pack
         run: |
-          cat > /tmp/bundle/run-strata.sh <<'SH'
-#!/bin/bash
-export LD_LIBRARY_PATH="$(dirname "$0")/lib:$LD_LIBRARY_PATH"
-export HSA_OVERRIDE_GFX_VERSION=9.0.6
-exec "$(dirname "$0")/strata" "$@"
-SH
+          printf '#!/bin/bash\nexport LD_LIBRARY_PATH="$(dirname "$0")/lib:$LD_LIBRARY_PATH"\nexport HSA_OVERRIDE_GFX_VERSION=9.0.6\nexec "$(dirname "$0")/strata" "$@"\n' > /tmp/bundle/run-strata.sh
           chmod +x /tmp/bundle/run-strata.sh
           cd /tmp/bundle
           tar czf /tmp/engine-full.tar.gz strata lib run-strata.sh
           ls -lh /tmp/engine-full.tar.gz
           sha256sum /tmp/engine-full.tar.gz > /tmp/engine-full.tar.gz.sha256
-      - name: Upload release
+      - name: Upload
         uses: softprops/action-gh-release@v2
         with:
           tag_name: engine-gfx906-full
-          name: Strata gfx906 engine + ROCm libs v2
-          body: Ready-to-run engine bundle
+          name: Strata gfx906 engine bundle
+          body: Engine + ROCm libs for MI50
           files: |
             /tmp/engine-full.tar.gz
             /tmp/engine-full.tar.gz.sha256
