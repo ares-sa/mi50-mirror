@@ -31,16 +31,8 @@ jobs:
           # 3b. CRITICAL: add gfx906 to the native v_dot4_i32_i8 dp4a path.
           #     Without this, gfx906 falls into the software byte-loop (4x signed_byte+mul+add)
           #     for every dp4a in the scalar GEMV prefill kernel -> ~156 tok/s.
-          python3 - <<'PYD4'
-p='engine/include/strata/hip_compat/intrinsics.hpp'
-s=open(p).read()
-old='#elif (defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__)) && __has_builtin(__builtin_amdgcn_sdot4)'
-new='#elif ((defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__)) || defined(__gfx906__)) && __has_builtin(__builtin_amdgcn_sdot4)'
-assert old in s, 'dp4a anchor not found'
-s=s.replace(old,new)
-open(p,'w').write(s)
-print('patched gfx906 dp4a ->', new)
-PYD4
+          sed -i "s/#elif (defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__)) \&\& __has_builtin(__builtin_amdgcn_sdot4)/#elif ((defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__)) || defined(__gfx906__)) \&\& __has_builtin(__builtin_amdgcn_sdot4)/" engine/include/strata/hip_compat/intrinsics.hpp
+          grep -n "gfx906" engine/include/strata/hip_compat/intrinsics.hpp | head -3
           echo "=== patched q4lite CMake HIP defs ==="
           grep -n 'target_compile_definitions(q4lite_hip_rt INTERFACE' engine/src/q4lite/CMakeLists.txt
           echo "=== patched compat aliases ==="
