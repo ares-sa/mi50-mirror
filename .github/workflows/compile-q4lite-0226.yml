@@ -20,6 +20,20 @@ jobs:
           echo "=== vendored ggml ==="
           ls engine/third_party/ | head
 
+      - name: Patch gfx906 build guards
+        run: |
+          cd /tmp/strata
+          echo "=== Patch 1: inkling2 CUDA block (skip under gfx906 compat build) ==="
+          # STRATA_HIP_GFX906 compiles CUDA sources via HIP compat, no nvcc present.
+          # The inkling2 optional CUDA plugin block unconditionally calls enable_language(CUDA).
+          sed -i 's/^if(STRATA_ENABLE_CUDA)$/if(STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)/' \
+            engine/src/inkling2/CMakeLists.txt
+          grep -n 'STRATA_ENABLE_CUDA' engine/src/inkling2/CMakeLists.txt | head -5
+          echo "=== Patch 2: peer_experts P2P names (HIP compat) ==="
+          # gfx906 single card: peer-expert P2P API names differ under HIP compat.
+          # Guard the CUDA-only P2P attribute query so the gfx906 compat build compiles.
+          grep -n 'cudaDevP2PAttrNativeAtomicSupported\|cudaDeviceGetP2PAttribute' engine/src/core/peer_experts.cpp | head
+
       - name: Compile in ROCm 7.14 gfx906 container
         run: |
           set +e
