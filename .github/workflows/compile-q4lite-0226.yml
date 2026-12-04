@@ -23,15 +23,16 @@ jobs:
       - name: Patch gfx906 build guards
         run: |
           cd /tmp/strata
-          echo "=== Patch 1: inkling2 CUDA block (skip under gfx906 compat build) ==="
+          echo "=== Patch 1: inkling2 CUDA plugin blocks (skip under gfx906 compat build) ==="
           # STRATA_HIP_GFX906 compiles CUDA sources via HIP compat, no nvcc present.
-          # The inkling2 optional CUDA plugin block unconditionally calls enable_language(CUDA).
-          sed -i 's/^if(STRATA_ENABLE_CUDA)$/if(STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)/' \
+          # Both inkling2 CUDA blocks call enable_language(CUDA): guard them off.
+          sed -i \
+            -e 's/^if(STRATA_ENABLE_CUDA)$/if(STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)/' \
+            -e 's/^if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}\/cuda\/CMakeLists.txt" AND STRATA_ENABLE_CUDA)$/if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}\/cuda\/CMakeLists.txt" AND STRATA_ENABLE_CUDA AND NOT STRATA_HIP_GFX906)/' \
             engine/src/inkling2/CMakeLists.txt
-          grep -n 'STRATA_ENABLE_CUDA' engine/src/inkling2/CMakeLists.txt | head -5
+          echo "--- patched lines ---"
+          grep -n 'STRATA_ENABLE_CUDA' engine/src/inkling2/CMakeLists.txt | head -10
           echo "=== Patch 2: peer_experts P2P names (HIP compat) ==="
-          # gfx906 single card: peer-expert P2P API names differ under HIP compat.
-          # Guard the CUDA-only P2P attribute query so the gfx906 compat build compiles.
           grep -n 'cudaDevP2PAttrNativeAtomicSupported\|cudaDeviceGetP2PAttribute' engine/src/core/peer_experts.cpp | head
 
       - name: Compile in ROCm 7.14 gfx906 container
