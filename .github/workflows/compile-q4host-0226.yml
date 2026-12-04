@@ -23,7 +23,9 @@ jobs:
           sed -i 's|#define STRATA_HIP_GFX906 1|#define STRATA_HIP_GFX906 1\n#define cudaDeviceGetP2PAttribute hipDeviceGetP2PAttribute\n#define cudaDevP2PAttrNativeAtomicSupported hipDevP2PAttrNativeAtomicSupported\n#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId\n#define cudaErrorInvalidValue hipErrorInvalidValue\n#define cudaErrorInvalidResourceHandle hipErrorInvalidResourceHandle\n#define cudaErrorInvalidDevice hipErrorInvalidDevice\n#define cudaErrorLaunchFailure hipErrorLaunchFailure\n#define cudaErrorUnknown hipErrorUnknown|' \
             engine/include/strata/platform/hip_compat/strata_hip.h
           # 2. q4lite CMake: gfx906 is wave64, NOT wave32 RDNA. STRATA_WMMA_GFX11 must be off.
-          sed -i 's/STRATA_USE_HIP=1 STRATA_WMMA_GFX11=1/STRATA_USE_HIP=1/' engine/src/q4lite/CMakeLists.txt
+          #    CRITICAL: also define STRATA_HIP_GFX906 so gpu kernels (qsa_decode_attn.cu:516)
+          #    skip the wave32 DPP/permlanex16 path and use __shfl_xor_sync instead.
+          sed -i 's/STRATA_USE_HIP=1 STRATA_WMMA_GFX11=1/STRATA_USE_HIP=1 STRATA_HIP_GFX906=1/' engine/src/q4lite/CMakeLists.txt
           # 3. __forceinline__ in q4_lite kernels: HIP clang lacks it
           sed -i 's/__forceinline__/__inline__/g' engine/include/strata/kernels/kv_fp8.hpp
           echo "=== patched q4lite CMake HIP defs ==="
