@@ -69,14 +69,13 @@ jobs:
       - name: Package and upload
         run: |
           mkdir -p /tmp/out
-          cp /tmp/furnace/build/bin/llama-server /tmp/out/
-          cp /tmp/furnace/build/bin/llama-cli /tmp/out/
-          cp /tmp/furnace/build/bin/llama-bench /tmp/out/
-          cp /tmp/furnace/build/lib/libggml.so /tmp/out/ 2>/dev/null || true
+          cp -a /tmp/furnace/build/bin/. /tmp/out/
+          echo "=== packaged files ==="
+          ls -lh /tmp/out/ | head -30
           cd /tmp/out
-          tar czf llama-furnace-gfx906-qwen4.tar.gz llama-server llama-cli llama-bench libggml.so 2>/dev/null || tar czf llama-furnace-gfx906-qwen4.tar.gz llama-server llama-cli llama-bench
-          sha256sum llama-furnace-gfx906-qwen4.tar.gz > llama-furnace-gfx906-qwen4.tar.gz.sha256
-          ls -lh llama-furnace-gfx906-qwen4.tar.gz
+          tar czf /tmp/llama-furnace-gfx906-qwen4.tar.gz .
+          sha256sum /tmp/llama-furnace-gfx906-qwen4.tar.gz > /tmp/llama-furnace-gfx906-qwen4.tar.gz.sha256
+          ls -lh /tmp/llama-furnace-gfx906-qwen4.tar.gz
 
       - name: Upload release
         uses: softprops/action-gh-release@v2
@@ -88,7 +87,7 @@ jobs:
             -DGGML_HIP=ON -DAMDGPU_TARGETS=gfx906 -DGGML_HIP_GRAPHS=ON.
             Supports Qwen4-35B-A3B UD-Q4_K_XL GGUF with gfx906-optimized kernels.
           files: |
-            /tmp/out/llama-furnace-gfx906-qwen4.tar.gz
-            /tmp/out/llama-furnace-gfx906-qwen4.tar.gz.sha256
+            /tmp/llama-furnace-gfx906-qwen4.tar.gz
+            /tmp/llama-furnace-gfx906-qwen4.tar.gz.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
