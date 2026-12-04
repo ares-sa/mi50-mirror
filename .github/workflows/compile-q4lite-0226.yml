@@ -34,6 +34,11 @@ jobs:
           grep -n 'STRATA_ENABLE_CUDA' engine/src/inkling2/CMakeLists.txt | head -10
           echo "=== Patch 2: peer_experts P2P names (HIP compat) ==="
           grep -n 'cudaDevP2PAttrNativeAtomicSupported\|cudaDeviceGetP2PAttribute' engine/src/core/peer_experts.cpp | head
+          echo "=== Patch 3: __forceinline__ -> __inline__ for HIP in kv_fp8.hpp ==="
+          # q4_lite header uses CUDA's __forceinline__ in __HIPCC__ branch; HIP clang has no such keyword.
+          sed -i 's/#define STRATA_KVF8_HD __host__ __device__ __forceinline__/#define STRATA_KVF8_HD __host__ __device__ __inline__/' \
+            engine/include/strata/kernels/kv_fp8.hpp
+          grep -n 'STRATA_KVF8_HD __host__' engine/include/strata/kernels/kv_fp8.hpp
 
       - name: Compile in ROCm 7.14 gfx906 container
         run: |
