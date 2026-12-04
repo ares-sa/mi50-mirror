@@ -1,0 +1,97 @@
+name: Compile strata-q4-lite standalone host for gfx906 (MI50)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone Strata v0.2.26
+        run: |
+          git clone --depth 1 --branch v0.2.26 https://github.com/Niko1221/Strata.git /tmp/strata
+          cd /tmp/strata
+          echo "=== cloned, q4lite files: $(find engine/src/q4lite -type f | wc -l) ==="
+
+      - name: Patch gfx906 build guards (reuse main-engine fixes + q4lite wave64)
+        run: |
+          cd /tmp/strata
+          # 1. hip_compat: add CUDA->HIP aliases that gfx906 compat path needs (same as main engine)
+          sed -i 's|#define STRATA_HIP_GFX906 1|#define STRATA_HIP_GFX906 1\n#define cudaDeviceGetP2PAttribute hipDeviceGetP2PAttribute\n#define cudaDevP2PAttrNativeAtomicSupported hipDevP2PAttrNativeAtomicSupported\n#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId\n#define cudaErrorInvalidValue hipErrorInvalidValue\n#define cudaErrorInvalidResourceHandle hipErrorInvalidResourceHandle\n#define cudaErrorInvalidDevice hipErrorInvalidDevice\n#define cudaErrorLaunchFailure hipErrorLaunchFailure\n#define cudaErrorUnknown hipErrorUnknown|' \
+            engine/include/strata/platform/hip_compat/strata_hip.h
+          # 2. q4lite CMake: gfx906 is wave64, NOT wave32 RDNA. STRATA_WMMA_GFX11 must be off.
+          sed -i 's/STRATA_USE_HIP=1 STRATA_WMMA_GFX11=1/STRATA_USE_HIP=1/' engine/src/q4lite/CMakeLists.txt
+          # 3. __forceinline__ in q4_lite kernels: HIP clang lacks it
+          sed -i 's/__forceinline__/__inline__/g' engine/include/strata/kernels/kv_fp8.hpp
+          echo "=== patched q4lite CMake HIP defs ==="
+          grep -n 'target_compile_definitions(q4lite_hip_rt INTERFACE' engine/src/q4lite/CMakeLists.txt
+          echo "=== patched compat aliases ==="
+          grep -c 'hipErrorInvalidValue' engine/include/strata/platform/hip_compat/strata_hip.h
+
+      - name: Compile strata-q4-lite in ROCm 7.14 gfx906 container
+        run: |
+          set +e
+          docker run --rm -v /tmp/strata:/src -w /src \
+            mixa3607/rocm-gfx906:7.14-complete \
+            bash -c '
+              set -e
+              echo "=== install build tools (zstd dev needed) ==="
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build python3 build-essential git libzstd-dev
+              cmake --version | head -1
+              echo "=== configure: q4lite standalone HIP gfx906 ==="
+              cmake -S engine/src/q4lite -B build-q4host -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DQ4LITE_HIP=ON \
+                -DQ4LITE_HIP_ARCH=gfx906 \
+                -DCMAKE_PREFIX_PATH=/opt/rocm \
+                -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang \
+                -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++ 2>&1
+              echo "=== build strata-q4-lite ==="
+              ninja -C build-q4host strata-q4-lite 2>&1
+              echo "=== version ==="
+              ./build-q4host/strata-q4-lite --version 2>&1
+              echo "=== info on Ultra pack (header only) ==="
+              ./build-q4host/strata-q4-lite --model /tmp/strata/dummy.strata --info 2>&1 | head -5 || true
+            ' > /tmp/compile.log 2>&1
+          RC=$?
+          echo "COMPILE_RC=$RC"
+          echo "=== last 100 lines ==="
+          tail -100 /tmp/compile.log
+          cp /tmp/compile.log /tmp/strata/compile-q4host.log
+          exit $RC
+
+      - name: Upload log on failure
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-q4host-gfx906-0226
+          name: strata-q4-lite standalone host for gfx906
+          body: Build attempt - see log
+          files: /tmp/strata/compile-q4host.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package and upload
+        run: |
+          mkdir -p /tmp/out
+          cp /tmp/strata/build-q4host/strata-q4-lite /tmp/out/
+          cd /tmp/out
+          tar czf strata-q4host-gfx906-0226.tar.gz strata-q4-lite
+          sha256sum strata-q4host-gfx906-0226.tar.gz > strata-q4host-gfx906-0226.tar.gz.sha256
+          ls -lh strata-q4host-gfx906-0226.tar.gz
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-q4host-gfx906-0226
+          name: strata-q4-lite standalone host gfx906 (MI50)
+          body: |
+            Compiled from Strata v0.2.26 engine/src/q4lite with -DQ4LITE_HIP=ON -DQ4LITE_HIP_ARCH=gfx906.
+            Reads Qwen4-35B-A3B .strata packs (Compact/Balanced/Ultra) + PLE-Q4.gguf.
+          files: |
+            /tmp/out/strata-q4host-gfx906-0226.tar.gz
+            /tmp/out/strata-q4host-gfx906-0226.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
