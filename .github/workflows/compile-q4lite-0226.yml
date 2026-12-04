@@ -36,11 +36,7 @@ jobs:
           # peer_experts.cpp's #if !defined(STRATA_USE_HIP) block runs in the gfx906 compat build
           # (which defines STRATA_HIP_GFX906, not STRATA_USE_HIP) and uses CUDA-only P2P names.
           # HIP has the equivalents: add the mappings to the compat header after STRATA_HIP_GFX906 define.
-          sed -i '/#define STRATA_HIP_GFX906 1/a\
-/* gfx906 compat: P2P names used by peer_experts.cpp (its STRATA_USE_HIP guard does not cover STRATA_HIP_GFX906) */\
-#define cudaDeviceGetP2PAttribute hipDeviceGetP2PAttribute\
-#define cudaDevP2PAttrNativeAtomicSupported hipDevP2PAttrNativeAtomicSupported\
-#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId' \
+          sed -i 's|#define STRATA_HIP_GFX906 1|#define STRATA_HIP_GFX906 1\n#define cudaDeviceGetP2PAttribute hipDeviceGetP2PAttribute\n#define cudaDevP2PAttrNativeAtomicSupported hipDevP2PAttrNativeAtomicSupported\n#define cudaDeviceGetPCIBusId hipDeviceGetPCIBusId|' \
             engine/include/strata/platform/hip_compat/strata_hip.h
           grep -n 'P2PAttribute\|P2PAttrNative\|GetPCIBusId' engine/include/strata/platform/hip_compat/strata_hip.h | head
           echo "=== Patch 3: __forceinline__ -> __inline__ for HIP in kv_fp8.hpp ==="
