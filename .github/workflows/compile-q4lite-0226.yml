@@ -1,0 +1,89 @@
+name: Compile Strata 0.2.26 q4_lite engine for gfx906
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone Strata v0.2.26
+        run: |
+          git clone --depth 1 --branch v0.2.26 https://github.com/Niko1221/Strata.git /tmp/strata
+          cd /tmp/strata
+          echo "=== cloned v0.2.26, files: $(find . -type f | wc -l) ==="
+          echo "=== geometry headers ==="
+          ls engine/include/strata/core/geometries/
+          echo "=== vendored ggml ==="
+          ls engine/third_party/ | head
+
+      - name: Compile in ROCm 7.14 gfx906 container
+        run: |
+          set +e
+          docker run --rm -v /tmp/strata:/src -w /src \
+            mixa3607/rocm-gfx906:7.14-complete \
+            bash -c '
+              set -e
+              echo "=== install build tools ==="
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends cmake ninja-build python3 build-essential git
+              cmake --version | head -1
+              echo "=== rocm clang ==="
+              ls -l /opt/rocm/llvm/bin/clang /opt/rocm/llvm/bin/clang++
+              echo "=== configure: q4_lite geometry + gfx906 ==="
+              cmake -S engine -B build-q4lite -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DSTRATA_HIP_GFX906=ON \
+                -DCMAKE_HIP_ARCHITECTURES=gfx906 \
+                -DSTRATA_GEOMETRY=q4_lite \
+                -DCMAKE_PREFIX_PATH=/opt/rocm \
+                -DCMAKE_C_COMPILER=/opt/rocm/llvm/bin/clang \
+                -DCMAKE_CXX_COMPILER=/opt/rocm/llvm/bin/clang++ 2>&1
+              echo "=== build strata ==="
+              ninja -C build-q4lite strata 2>&1
+              echo "=== families ==="
+              ./build-q4lite/strata --families 2>&1
+              echo "=== version ==="
+              ./build-q4lite/strata --version 2>&1 || true
+            ' > /tmp/compile.log 2>&1
+          RC=$?
+          echo "COMPILE_RC=$RC"
+          echo "=== last 80 lines ==="
+          tail -80 /tmp/compile.log
+          cp /tmp/compile.log /tmp/strata/compile-q4lite.log
+          exit $RC
+
+      - name: Upload log on failure
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-q4lite-gfx906-0226
+          name: Strata 0.2.26 q4_lite gfx906 engine
+          body: Build attempt - see log
+          files: /tmp/strata/compile-q4lite.log
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package and upload engine
+        run: |
+          mkdir -p /tmp/out
+          cp /tmp/strata/build-q4lite/strata /tmp/out/
+          cd /tmp/out
+          tar czf strata-q4lite-gfx906-0226.tar.gz strata
+          sha256sum strata-q4lite-gfx906-0226.tar.gz > strata-q4lite-gfx906-0226.tar.gz.sha256
+          ls -lh strata-q4lite-gfx906-0226.tar.gz
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-q4lite-gfx906-0226
+          name: Strata 0.2.26 q4_lite gfx906 engine (MI50)
+          body: |
+            Compiled for MI50/gfx906 with -DSTRATA_HIP_GFX906=ON -DSTRATA_GEOMETRY=q4_lite
+            For Qwen4-35B-A3B .strata packs (Compact/Balanced/Ultra).
+          files: |
+            /tmp/out/strata-q4lite-gfx906-0226.tar.gz
+            /tmp/out/strata-q4lite-gfx906-0226.tar.gz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
